@@ -34,12 +34,9 @@ OPTIMIZE_WEIGHTS=false
 
 #______________________________ QFIT ______________________________
 # qfit_protein --scale-rmask: scales the radius of the atom mask used to fit
-# the map scale. With the default (1.0) the fit sees almost no solvent, which
-# leaves the solvent region of the scaled map too high when model-map agreement
-# is modest; qFit then adds spurious alternate conformations. 2.0 brought the
-# solvent level to ~0.33 in sampling tests on 28 structures, removing most
-# spurious alternates, but has not yet been validated by refinement. 1.0 is
-# qFit's default.
+# the map scale. 1.0 is qFit's default. Larger values (e.g. 2.0) include more
+# solvent in the fit and lower the scaled map's solvent level, which removes
+# some alternate conformations in structures with a high map background.
 QFIT_SCALE_RMASK=1.0
 
 #______________________________ RESOURCES ______________________________

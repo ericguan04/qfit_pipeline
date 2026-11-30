@@ -1,42 +1,23 @@
 # qfit_pipeline
 
 Batch qFit runs on a SLURM cluster (or one machine), using Phenix 2.0 and a
-fork of qFit with fixes to the final refinement step.
+fork of qFit with bug fixes (see "qFit version" below).
 
-For each structure, five stages run in order:
+For each structure, three stages run in order, one job each:
 
-| # | Pipeline stage | Job | What it does | Main outputs |
-|---|---|---|---|---|
-| 1 | Standardise setting | `pre_qfit` | fetch inputs (or copy them from `INPUT_DIR`), move model and data to the standard space-group setting | `<id>.pdb`, `<id>.mtz` (originals: `<id>.deposited_setting.*`, if changed) |
-| 2 | Pre-qFit refinement | `pre_qfit` | `phenix.ready_set`, `phenix.refine` (8 macro cycles, sites + ADP + occupancies, riding H), `phenix.composite_omit_map` | `<id>.updated_refine_001.pdb`, `composite_omit_map.mtz` |
-| 3 | qFit | `qfit` | `qfit_protein` on the composite omit map, default settings (`--scale-rmask` from the config, 1.0) | `multiconformer_model2.qfit_raw.pdb` |
-| 4 | Remove exact copies | `qfit` | merge alternate conformers that are exact copies of another (`stages/remove_copies.py`) | `multiconformer_model2.pdb` |
-| 5 | Final refinement | `post_qfit` | `qfit_final_refine_xray.sh` from the fork | `<id>_qFit.pdb`, `<id>_qFit.mtz`, `<id>_qFit.log` |
+| # | Stage (job) | What it does | Main outputs |
+|---|---|---|---|
+| 1 | `pre_qfit` | fetch inputs (or copy them from `INPUT_DIR`), `phenix.ready_set`, `phenix.refine` (8 macro cycles, sites + ADP + occupancies, riding H), `phenix.composite_omit_map` | `<id>.updated_refine_001.pdb`, `composite_omit_map.mtz` |
+| 2 | `qfit` | `qfit_protein` on the composite omit map, default settings (`--scale-rmask` from the config, 1.0) | `multiconformer_model2.pdb` |
+| 3 | `post_qfit` | `qfit_final_refine_xray.sh` from the fork | `<id>_qFit.pdb`, `<id>_qFit.mtz`, `<id>_qFit.log` |
 
-The five stages run as three jobs per structure (`pre_qfit`, `qfit`,
-`post_qfit`).
+The inputs and qFit's output are used as they are: no files are modified
+between stages.
 
 There are no R-free filters. A stage fails only when a tool fails or an
 expected output is missing. One consistency check: `post_qfit` fails if the
 final refinement used a different free set than the pre-qFit refinement. Its
 log records the final R-free next to the pre-qFit R-free.
-
-**Space-group setting.** qFit rebuilds space groups from their number, so a
-structure deposited in a non-standard setting (e.g. P 2 21 21) is scaled with
-the wrong symmetry operators. `pre_qfit` therefore re-expresses the model and
-data in the standard setting (`stages/standardize_setting.py`; a change of axes
-only, R-free flags included). Structures already in a standard setting are not
-touched. The originals are kept as `<id>.deposited_setting.{pdb,mtz}`, and all
-outputs are in the standard setting.
-
-**Exact copies.** qFit's segment step pads residues with exact copies of their
-conformers (its identical-conformer removal is commented out), and refinement
-then moves the copies apart. Before final refinement, `remove_copies.py`
-merges any altloc whose heavy atoms lie within 0.01 Å RMSD (qFit's own
-`--rmsd-cutoff`) of a higher-occupancy altloc, adding its occupancy to that
-one. The calculated structure factors do not change. The `qfit` log reports
-how many conformers were merged; qFit's own output is kept as
-`multiconformer_model2.qfit_raw.pdb`.
 
 ## 1. Build the container (once per version)
 
@@ -58,11 +39,26 @@ with `apptainer test qfit_pipeline.sif`. The qFit commit is set by `QFIT_REF`
 in `container/qfit.def`.
 
 **qFit version.** The container uses a fork of qFit
-([ericguan04/qfit-3.0](https://github.com/ericguan04/qfit-3.0), branch `dev`),
-pinned to one commit. It is upstream qFit commit `33fd3e9` with three fixes to
-the final refinement scripts (occupancy constraint groups, cull-loop
-convergence, R-free flag preservation); qFit's sampling code is unchanged.
-Once the fixes are merged upstream, `QFIT_REF` will point to upstream qFit.
+([ericguan04/qfit-3.0](https://github.com/ericguan04/qfit-3.0), branch
+`integration`), pinned to one commit. It is upstream qFit's `dev` branch plus
+bug fixes that are submitted upstream as separate pull requests:
+
+- final refinement (`qfit_final_refine_xray.sh`): reuse the input R-free flags
+  instead of generating new ones; pass the occupancy constraints to every
+  final refinement; a missing line continuation in the Reduce fallback;
+- occupancy constraint groups (`create_restraints_file.py`): one group per
+  multi-conformer segment, so altloc occupancies sum to 1;
+- cull loop (`redistribute_cull_low_occupancies`): count only residues that
+  lose a conformer, so the loop stops when occupancies converge;
+- space-group setting: non-standard settings (e.g. P 2 21 21) are no longer
+  replaced by the standard one during map scaling;
+- map handling: a map that already covers the unit cell is no longer
+  re-expanded with symmetry (which shifted it by up to a voxel);
+- residues that qFit cannot sample keep their input coordinates instead of
+  being dropped from the model.
+
+qFit's modelling method is unchanged. Once the fixes are merged upstream,
+`QFIT_REF` will point to upstream qFit.
 
 ## 2. Configure
 
@@ -123,19 +119,22 @@ Each structure's files are in `<run_dir>/structures/<ID>/`:
 | File | What it is |
 |---|---|
 | `<id>_qFit.pdb`, `<id>_qFit.mtz` | final multiconformer model and map coefficients |
-| `multiconformer_model2.qfit_raw.pdb` | qFit's own output, before exact copies were merged |
-| `multiconformer_model2.pdb` | qFit output with exact copies merged (input to final refinement) |
+| `multiconformer_model2.pdb` | qFit's output (input to final refinement) |
 | `<id>.updated_refine_001.pdb` | pre-qFit refined model (qFit's input) |
-| `<id>.deposited_setting.{pdb,mtz}` | original files, only if the setting was changed |
+
+qFit's segment step can give two altloc labels identical coordinates in a
+residue, so that each conformer path stays continuous through a segment
+(merging them would break the peptide links between conformers). These
+copies are kept; refinement moves them slightly apart (typically 0.1–0.3 Å).
+When counting alternate conformations, count conformers as distinct only
+above a heavy-atom RMSD threshold (e.g. 0.5 Å).
 
 Per-structure numbers worth checking are in the logs:
 
 ```bash
 cd <run_dir>/structures
-grep -H "remove_copies:" */logs/qfit.log     # exact-copy conformers merged
 grep -H "^R-free:" */logs/post_qfit.log      # final R-free vs the pre-qFit model
 grep -H "free set:" */logs/post_qfit.log     # free-set % in both refinements
-grep -H "standardize_setting:" */logs/pre_qfit.log  # space-group setting changed or not
 ```
 
 ## Run directory
@@ -177,12 +176,3 @@ These tests use stub versions of Phenix, qFit, `sbatch`, `squeue` and
 `apptainer`, so they run anywhere in seconds. They check the pipeline logic
 (markers, resume, failure reporting, SLURM arrays and dependencies, container
 calls), not the science.
-
-The space-group standardisation is also tested for real (structure factors,
-R-free flags, refusals) when a Python with cctbx is given:
-
-```bash
-CCTBX_PYTHON=/path/to/phenix.python tests/run_tests.sh
-```
-
-The exact-copy removal is always tested for real (`tests/test_remove_copies.py`).

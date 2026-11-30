@@ -28,9 +28,13 @@ From: continuumio/miniconda3:24.7.1-0
 %post
     set -eu
 
-    # qFit: fork with the final-refinement fixes, at a fixed commit (never a branch).
+    # qFit: fork at a fixed commit (never a branch). Branch `integration`:
+    # upstream dev e189b01 plus the fixes submitted upstream (final refinement:
+    # R-free flags, line continuation, params file in final refinement; cull
+    # counter; constraint groups; space-group setting; map re-expansion;
+    # dropped residues).
     QFIT_REPO=https://github.com/ericguan04/qfit-3.0.git
-    QFIT_REF=f9edb8635d56faf40c02b246f6ba48689801c7b6   # dev: occupancy groups, R-free flags, cull loop
+    QFIT_REF=1930585a2b11f395ba0484efccf198d4ebbd831b
     PHENIX_VERSION=2.0-5936
     PHENIX_PREFIX=/opt/phenix-${PHENIX_VERSION}
 

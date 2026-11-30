@@ -1,6 +1,5 @@
 #!/bin/bash
-# Pipeline stages 1 and 2: inputs, space-group standardisation, ready_set,
-# pre-qFit refinement, composite omit map.
+# Pipeline stage 1: inputs, ready_set, pre-qFit refinement, composite omit map.
 # Usage: pre_qfit.sh CONFIG ID NPROC   (run inside the structure directory)
 #
 # Same steps and phenix.refine settings as the original pre_qfit.sh, without
@@ -37,14 +36,6 @@ if [ ! -s "${id}.pdb" ] || [ ! -s "${id}.mtz" ]; then
     run phenix.fetch_pdb "${id}" action=all convert_to_mtz=True
   fi
 fi
-require_files "${id}.pdb" "${id}.mtz"
-
-# qFit loses non-standard space-group settings (UnitCell.copy rebuilds the
-# group from its number), which misplaces symmetry mates in its map scaling.
-# Re-express model and data in the standard setting: a change of axes only.
-# No-op for structures already in a standard setting; originals are kept as
-# <id>.deposited_setting.{pdb,mtz}.
-run phenix.python "$(dirname "$0")/standardize_setting.py" "${id}.pdb" "${id}.mtz"
 require_files "${id}.pdb" "${id}.mtz"
 
 #______________________________ 2. LABELS ______________________________

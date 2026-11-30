@@ -32,13 +32,9 @@ stub phenix.refine 'printf "%s\n" "$@" > refine_args.txt
 b=$(basename "$1" .pdb)_refine_001; cp "$1" $b.pdb
 printf "|--(resolution: 1.5 - 30 A, n_refl.=1000 (all), 5.00  %% free)--|\nStart R-work = 0.2000, R-free = 0.2300\nFinal R-work = 0.1900, R-free = 0.2200\n" > $b.log'
 stub phenix.composite_omit_map 'echo map > composite_omit_map.mtz'
-# phenix.python: remove_copies.py runs for real (standard library only);
-# standardize_setting.py (needs cctbx) is only recorded.
-stub phenix.python 'case "$1" in *remove_copies.py) exec python3 "$@" ;; esac
-printf "%s\n" "$@" >> std_args.txt; echo "standardize_setting: stub"'
 stub qfit_protein "${here}"'; printf "%s\n" "$@" > qfit_args.txt
 [ "$id" = "${STUB_FAIL_QFIT:-}" ] && { echo "qfit crashed" >&2; exit 3; }
-# Residue 1: conformer B is an exact copy of C.
+# Residue 1: conformer B is an exact copy of C (kept as qFit wrote it).
 printf "%s\n" \
 "ATOM      1  CA ALEU A   1       1.000   2.000   3.000  0.34 20.00           C" \
 "ATOM      2  CA BLEU A   1       1.500   2.000   3.000  0.21 20.00           C" \
@@ -83,10 +79,8 @@ check "weight optimization off by default" bash -c "! grep -q optimize_xyz '${R}
 check "qFit used QFIT_CPUS=3" contains "${R}/structures/1ABC/qfit_args.txt" "^3$"
 check "post_qfit log compares final R-free with pre-qFit" contains "${R}/structures/1ABC/logs/post_qfit.log" "R-free: pre-qFit 0.2200, final 0.2250, change +0.0050"
 check "qFit got --scale-rmask from config" contains "${R}/structures/1ABC/qfit_args.txt" "^--scale-rmask$"
-check "qFit raw output kept" contains "${R}/structures/1ABC/multiconformer_model2.qfit_raw.pdb" " CA BLEU"
-check "exact copy merged before final refinement" bash -c "! grep -q ' CA BLEU' '${R}/structures/1ABC/multiconformer_model2.pdb' && grep -q ' CA CLEU.* 0.66' '${R}/structures/1ABC/multiconformer_model2.pdb'"
-check "qfit log reports merged copies" contains "${R}/structures/1ABC/logs/qfit.log" "merged 1 exact-copy conformers in 1 residues"
-check "space-group standardisation ran on raw inputs" contains "${R}/structures/1ABC/std_args.txt" "standardize_setting.py"
+check "qFit output passed to final refinement unchanged (copies kept)" contains "${R}/structures/1ABC/multiconformer_model2.pdb" " CA BLEU A   1       1.500   2.000   3.000  0.21"
+check "raw inputs not modified before refinement" test "$(cat "${R}/structures/1ABC/1abc.pdb")" = "ATOM"
 check "2XYZ ready_set fallback copied the model" test -s "${R}/structures/2XYZ/2xyz.updated_refine_001.pdb"
 check "2XYZ qfit failed marker" test -f "${R}/structures/2XYZ/status/qfit.failed"
 check "2XYZ post_qfit not run" test ! -e "${R}/structures/2XYZ/status/post_qfit.done"
@@ -165,23 +159,6 @@ echo 'raise ImportError("numpy.lib.array_utils")' > "${T}/py/qfit/solvers.py"
 bash "${REPO}/run_local.sh" -r "${T}/run7c" -c "${T}/config.sh" "${T}/ids.txt" > "${T}/out7c" 2>&1
 check "broken qFit import stops before running" contains "${T}/out7c" "array_utils"
 check "... and no structure was started" test ! -d "${T}/run7c/structures/1ABC"
-
-echo "8. Space-group standardisation (real cctbx, not stubs)"
-# Needs a Python with cctbx; skipped unless CCTBX_PYTHON is set, e.g.
-#   CCTBX_PYTHON=phenix.python tests/run_tests.sh
-# (PATH still holds the stubs here, so give a full path for phenix.python.)
-if [ -n "${CCTBX_PYTHON:-}" ]; then
-  "${CCTBX_PYTHON}" "${REPO}/tests/test_standardize_setting.py" > "${T}/out8" 2>&1
-  check "standardize_setting.py tests (see tests/test_standardize_setting.py)" contains "${T}/out8" "all standardize_setting tests passed"
-  grep FAIL "${T}/out8" || true
-else
-  echo "  skip (set CCTBX_PYTHON to run)"
-fi
-
-echo "9. Exact-copy removal (real script, standard library only)"
-python3 "${REPO}/tests/test_remove_copies.py" > "${T}/out9" 2>&1
-check "remove_copies.py tests (see tests/test_remove_copies.py)" contains "${T}/out9" "all remove_copies tests passed"
-grep FAIL "${T}/out9" || true
 
 echo
 echo "${PASS} passed, ${FAIL} failed"

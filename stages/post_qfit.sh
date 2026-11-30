@@ -1,7 +1,7 @@
 #!/bin/bash
-# Pipeline stage 5: final refinement with qfit_final_refine_xray.sh from the
-# qFit fork (fixes for occupancy constraint groups, the cull loop and R-free
-# flags). Input: multiconformer_model2.pdb with exact copies already merged.
+# Pipeline stage 3: final refinement with qfit_final_refine_xray.sh from the
+# qFit fork (fixes for R-free flags, occupancy constraint groups, the cull
+# loop). Input: qFit's multiconformer_model2.pdb.
 # Usage: post_qfit.sh CONFIG ID NPROC   (run inside the structure directory)
 # Outputs: <id>_qFit.{pdb,mtz,log}
 #
