@@ -8,20 +8,22 @@ From: continuumio/miniconda3:24.7.1-0
 #   cd container
 #   ln -s /path/to/Phenix-2.0-5936-Linux-x86_64.sh .
 #   apptainer build qfit_pipeline.sif qfit.def
-# To change versions, edit QFIT_REF / PHENIX_* in %post and the installer
-# name in %files.
+# To change versions, edit QFIT_REF / PHENIX_* in %post and the installer name in %files
 
 %files
+    # Copy Phenix installer script from local
     Phenix-2.0-5936-Linux-x86_64.sh /opt/phenix-installer.sh
 
 %environment
+    # Add Phenix to PATH
     export PHENIX=/opt/phenix-2.0-5936
     export PATH=$PHENIX/phenix_bin:$PATH
 
-    # qFit's conda environment
+    # Add qFit & Conda to PATH
     . /opt/conda/etc/profile.d/conda.sh
     conda activate qfit
 
+    # Define SSL environment variables
     export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
     export REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
 
@@ -29,16 +31,20 @@ From: continuumio/miniconda3:24.7.1-0
     set -eu
 
     # qFit: fork at a fixed commit (never a branch). Branch `integration`:
-    # upstream dev e189b01 plus the fixes submitted upstream (final refinement:
-    # R-free flags, line continuation, params file in final refinement; cull
-    # counter; constraint groups; space-group setting; map re-expansion;
-    # dropped residues).
+    # upstream dev e189b01 plus the fixes submitted upstream outlined below:
+    #   1. R-free flags, line continuation, params file in final refinement
+    #   2. cull counter
+    #   3. constraint groups
+    #   4. space-group setting
+    #   5. map re-expansion
+    #   6. dropped residues
+
     QFIT_REPO=https://github.com/ericguan04/qfit-3.0.git
     QFIT_REF=1930585a2b11f395ba0484efccf198d4ebbd831b
     PHENIX_VERSION=2.0-5936
     PHENIX_PREFIX=/opt/phenix-${PHENIX_VERSION}
 
-    # 1. System packages
+    # 1. Update system and install dependencies
     apt-get update
     apt-get install -y \
         git \
@@ -52,20 +58,21 @@ From: continuumio/miniconda3:24.7.1-0
         libfontconfig1 \
         libxft2
 
-    # 2. Phenix (batch mode, fixed prefix)
+    # 2. Install Phenix (batch mode, fixed prefix)
     bash /opt/phenix-installer.sh -b -p "${PHENIX_PREFIX}"
     rm /opt/phenix-installer.sh
 
-    # 3. qFit. A full clone, so the version string records the commit.
+    # 3. Setup qFit. A full clone, so the version string records the commit.
     git clone "${QFIT_REPO}" /opt/qfit-3.0
     cd /opt/qfit-3.0
     git checkout --detach "${QFIT_REF}"
     git rev-parse HEAD > /opt/qfit-3.0.commit
 
-    # Pin what environment.yml leaves open to the versions that passed the
-    # tests: an unpinned cvxpy pulls in a release that needs numpy 2, which
+    # Pin what environment.yml leaves open to the versions that passed the tests: 
+    # an unpinned cvxpy pulls in a release that needs numpy 2, which
     # qFit excludes (numpy<2), and every qFit tool then fails on import.
     # The edited copy goes to /tmp so the clone stays clean.
+
     sed -e 's/^  - cvxpy$/  - cvxpy=1.6.7/' \
         -e 's/^  - python>=3.9$/  - python=3.12/' \
         environment.yml > /tmp/qfit_environment.yml
@@ -90,8 +97,7 @@ From: continuumio/miniconda3:24.7.1-0
     rm -rf /var/lib/apt/lists/*
 
 %test
-    # Runs at the end of the build (and with `apptainer test`): fail now rather
-    # than in the middle of a batch.
+    # Runs at the end of the build (and with `apptainer test`): fail now rather than in the middle of a batch
     set -eu
     . /opt/conda/etc/profile.d/conda.sh
     conda activate qfit
@@ -107,6 +113,7 @@ From: continuumio/miniconda3:24.7.1-0
     echo "qfit $(python -m pip show qfit | awk '/^Version:/ {print $2}') at $(cat /opt/qfit-3.0.commit)"
 
 %runscript
+    # Allow the container to receive and execute commands directly
     exec "$@"
 
 %help
