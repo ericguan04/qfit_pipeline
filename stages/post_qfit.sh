@@ -1,13 +1,12 @@
 #!/bin/bash
 # Pipeline stage 3: final refinement with qfit_final_refine_xray.sh from the
-# qFit fork (fixes for R-free flags, occupancy constraint groups, the cull
-# loop). Input: qFit's multiconformer_model2.pdb.
-# Usage: post_qfit.sh CONFIG ID NPROC   (run inside the structure directory)
+# qFit fork (fixes for R-free flags, occupancy constraint groups, the cull loop). 
+# Input: qFit's multiconformer_model2.pdb.
+# Usage: post_qfit.sh CONFIG ID NPROC (run inside the structure directory)
 # Outputs: <id>_qFit.{pdb,mtz,log}
 #
 # No R-free filter. The only extra check is that the final refinement used the
-# same free set as the pre-qFit refinement (the fork fix for
-# xray_data.r_free_flags.generate); a mismatch is an error.
+# same free set as the pre-qFit refinement (the fork fix for xray_data.r_free_flags.generate); a mismatch is an error.
 
 set -uo pipefail
 CONFIG="$1"; ID="$2"; NPROC="$3"

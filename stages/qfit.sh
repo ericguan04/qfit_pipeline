@@ -1,8 +1,7 @@
 #!/bin/bash
 # Pipeline stage 2: qFit on the composite omit map.
-# Usage: qfit.sh CONFIG ID NPROC   (run inside the structure directory)
-# Output: multiconformer_model2.pdb (qFit's output, unchanged; input to the
-#         final refinement)
+# Usage: qfit.sh CONFIG ID NPROC (run inside the structure directory)
+# Output: multiconformer_model2.pdb (qFit's output, unchanged; input to the final refinement)
 
 set -uo pipefail
 CONFIG="$1"; ID="$2"; NPROC="$3"

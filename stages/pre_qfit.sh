@@ -1,10 +1,8 @@
 #!/bin/bash
 # Pipeline stage 1: inputs, ready_set, pre-qFit refinement, composite omit map.
-# Usage: pre_qfit.sh CONFIG ID NPROC   (run inside the structure directory)
+# Usage: pre_qfit.sh CONFIG ID NPROC (run inside the structure directory)
 #
-# Same steps and phenix.refine settings as the original pre_qfit.sh, without
-# the R-free filter. Outputs: <id>.updated_refine_001.{pdb,log},
-# composite_omit_map.mtz.
+# Outputs: <id>.updated_refine_001.{pdb,log}, composite_omit_map.mtz.
 
 set -uo pipefail
 CONFIG="$1"; ID="$2"; NPROC="$3"
@@ -20,7 +18,7 @@ refine_log="${id}.updated_refine_001.log"
 rm -f "${id}.updated.pdb" "${refined}" "${refine_log}" "${id}.updated_refine_001.mtz" \
       composite_omit_map.mtz
 
-#______________________________ 1. INPUTS ______________________________
+# __ 1. INPUTS __
 # Raw inputs never change, so they are only fetched or copied once.
 if [ ! -s "${id}.pdb" ] || [ ! -s "${id}.mtz" ]; then
   if [ -n "${INPUT_DIR:-}" ]; then
@@ -38,14 +36,14 @@ if [ ! -s "${id}.pdb" ] || [ ! -s "${id}.mtz" ]; then
 fi
 require_files "${id}.pdb" "${id}.mtz"
 
-#______________________________ 2. LABELS ______________________________
+# __ 2. LABELS __
 detect_labels "${id}.mtz" || die "phenix.mtz.dump failed on ${id}.mtz."
 [ -n "${XRAY_LABEL}" ] || die "no X-ray data label (with SIG column) found in ${id}.mtz."
 [ -n "${RFREE_LABEL}" ] || die "no R-free flags (FREE, R-free-flags, FreeR_flag) found in ${id}.mtz."
 echo "X-ray data label: ${XRAY_LABEL}"
 echo "R-free label:     ${RFREE_LABEL}"
 
-#______________________________ 3. READY_SET ______________________________
+# __ 3. READY_SET __
 run phenix.ready_set "${id}.pdb"
 # ready_set writes no updated file when there is nothing to change. Copy the
 # input so that every later file name is the same either way.
@@ -55,7 +53,7 @@ if [ ! -s "${id}.updated.pdb" ]; then
 fi
 ligand_cif=$(ls ./*.ligands.cif 2>/dev/null | head -n 1)
 
-#______________________________ 4. PRE-QFIT REFINEMENT ______________________________
+# __ 4. PRE-QFIT REFINEMENT __
 cmd=(
   phenix.refine
   "${id}.updated.pdb"
@@ -84,7 +82,7 @@ require_files "${refined}" "${refine_log}"
 grep -E "^(Start|Final) R-work" "${refine_log}" | tail -n 2
 echo "free set: $(free_percent "${refine_log}") %"
 
-#______________________________ 5. COMPOSITE OMIT MAP ______________________________
+# __ 5. COMPOSITE OMIT MAP __
 run phenix.composite_omit_map "${refined}" "${id}.mtz" \
   "r_free_flags.label=${RFREE_LABEL}" "input.xray_data.labels=${XRAY_LABEL}" \
   "use_experimental_phases=False" "nproc=${NPROC}"
