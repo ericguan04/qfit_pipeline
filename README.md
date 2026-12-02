@@ -114,7 +114,7 @@ structures are skipped, and so are finished stages: a structure that failed in
 `qfit` restarts at `qfit`.
 
 ## Results
-<!-- TODO: Make sure we save more files than just these 4; double check output files -->
+<!-- TODO: Make sure we save more files than just these 4; double check the output files -->
 Each structure's files are in `<run_dir>/structures/<ID>/`:
 
 | File | What it is |
