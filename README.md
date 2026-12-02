@@ -14,7 +14,7 @@ For each structure, three stages run in order, one job each:
 The inputs and qFit's output are used as they are: no files are modified
 between stages.
 
-<!-- TODO: Add the R-free filters for this pipeline -->
+<!-- TODO: Add the R-free filters for this pipeline, or maybe we can just rely on the grep method below -->
 There are no R-free filters. A stage fails only when a tool fails or an
 expected output is missing. One consistency check: `post_qfit` fails if the
 final refinement used a different free set than the pre-qFit refinement. Its
