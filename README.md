@@ -7,13 +7,14 @@ For each structure, three stages run in order, one job each:
 
 | # | Stage (job) | What it does | Main outputs |
 |---|---|---|---|
-| 1 | `pre_qfit` | fetch inputs (or copy them from `INPUT_DIR`), `phenix.ready_set`, `phenix.refine` (8 macro cycles, sites + ADP + occupancies, riding H), `phenix.composite_omit_map` | `<id>.updated_refine_001.pdb`, `composite_omit_map.mtz` |
-| 2 | `qfit` | `qfit_protein` on the composite omit map, default settings (`--scale-rmask` from the config, 1.0) | `multiconformer_model2.pdb` |
+| 1 | `pre_qfit` | fetch inputs (or copy them from `INPUT_DIR`), `phenix.ready_set`, `phenix.refine` (8 macro cycles, sites + ADP + occupancies, riding H, X-ray/restraint weight optimization), `phenix.composite_omit_map` | `<id>.updated_refine_001.pdb`, `composite_omit_map.mtz` |
+| 2 | `qfit` | `qfit_protein` on the composite omit map, default settings | `multiconformer_model2.pdb` |
 | 3 | `post_qfit` | `qfit_final_refine_xray.sh` from the fork | `<id>_qFit.pdb`, `<id>_qFit.mtz`, `<id>_qFit.log` |
 
 The inputs and qFit's output are used as they are: no files are modified
 between stages.
 
+<!-- TODO: Add the R-free filters for this pipeline -->
 There are no R-free filters. A stage fails only when a tool fails or an
 expected output is missing. One consistency check: `post_qfit` fails if the
 final refinement used a different free set than the pre-qFit refinement. Its
@@ -29,9 +30,9 @@ installer.
 git clone https://github.com/ericguan04/qfit_pipeline.git
 cd qfit_pipeline/container
 ln -s /path/to/Phenix-2.0-5936-Linux-x86_64.sh .     # your Phenix installer
-apptainer build qfit_pipeline.sif qfit.def          # add --fakeroot if required
-apptainer inspect --labels qfit_pipeline.sif        # qFit commit, Phenix version
-mv qfit_pipeline.sif /shared/lab/path/              # anywhere jobs can read
+apptainer build qfit_pipeline.sif qfit.def           # add --fakeroot if required
+apptainer inspect --labels qfit_pipeline.sif         # qFit commit, Phenix version
+mv qfit_pipeline.sif /shared/lab/path/               # anywhere jobs can read
 ```
 
 The build ends with a self-test (qFit imports, all tools on `PATH`); run it again
@@ -113,7 +114,7 @@ structures are skipped, and so are finished stages: a structure that failed in
 `qfit` restarts at `qfit`.
 
 ## Results
-
+<!-- TODO: Make sure we save more files than just these 4; review the original pipeline -->
 Each structure's files are in `<run_dir>/structures/<ID>/`:
 
 | File | What it is |
