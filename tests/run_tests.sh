@@ -75,7 +75,7 @@ check "versions recorded" contains "${R}"/run_info/submissions/*/versions.txt "p
 for s in pre_qfit qfit post_qfit; do check "1ABC ${s} done" test -f "${R}/structures/1ABC/status/${s}.done"; done
 check "1ABC final model" test -s "${R}/structures/1ABC/1abc_qFit.pdb"
 check "pre-qFit refine got R-free-flags (not -1)" contains "${R}/structures/1ABC/refine_args.txt" "r_free_flags.label=R-free-flags$"
-check "weight optimization off by default" bash -c "! grep -q optimize_xyz '${R}/structures/1ABC/refine_args.txt'"
+check "weight optimization on by default" bash -c "grep -q 'optimize_xyz_weight=true' '${R}/structures/1ABC/refine_args.txt' && grep -q 'optimize_adp_weight=true' '${R}/structures/1ABC/refine_args.txt'"
 check "qFit used QFIT_CPUS=3" contains "${R}/structures/1ABC/qfit_args.txt" "^3$"
 check "post_qfit log compares final R-free with pre-qFit" contains "${R}/structures/1ABC/logs/post_qfit.log" "R-free: pre-qFit 0.2200, final 0.2250, change +0.0050"
 check "qFit got --scale-rmask from config" contains "${R}/structures/1ABC/qfit_args.txt" "^--scale-rmask$"
