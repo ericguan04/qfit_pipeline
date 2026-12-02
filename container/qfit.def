@@ -47,6 +47,7 @@ From: continuumio/miniconda3:24.7.1-0
     # 1. Update system and install dependencies
     apt-get update
     apt-get install -y \
+        ca-certificates \
         git \
         build-essential \
         libgl1-mesa-glx \
@@ -57,6 +58,7 @@ From: continuumio/miniconda3:24.7.1-0
         libxtst6 \
         libfontconfig1 \
         libxft2
+    update-ca-certificates
 
     # 2. Install Phenix (batch mode, fixed prefix)
     bash /opt/phenix-installer.sh -b -p "${PHENIX_PREFIX}"
@@ -111,6 +113,7 @@ From: continuumio/miniconda3:24.7.1-0
         command -v "$c" > /dev/null || { echo "missing: $c"; exit 1; }
     done
     echo "qfit $(python -m pip show qfit | awk '/^Version:/ {print $2}') at $(cat /opt/qfit-3.0.commit)"
+    phenix.python -c "import requests; requests.get('https://data.rcsb.org', timeout=10).raise_for_status()"
 
 %runscript
     # Allow the container to receive and execute commands directly
