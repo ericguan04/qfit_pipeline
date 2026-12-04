@@ -9,16 +9,26 @@ For each structure, three stages run in order, one job each:
 |---|---|---|---|
 | 1 | `pre_qfit` | fetch inputs (or copy them from `INPUT_DIR`), `phenix.ready_set`, `phenix.refine` (8 macro cycles, sites + ADP + occupancies, riding H, X-ray/restraint weight optimization), `phenix.composite_omit_map` | `<id>.updated_refine_001.pdb`, `composite_omit_map.mtz` |
 | 2 | `qfit` | `qfit_protein` on the composite omit map, default settings | `multiconformer_model2.pdb` |
-| 3 | `post_qfit` | `qfit_final_refine_xray.sh` from the fork | `<id>_qFit.pdb`, `<id>_qFit.mtz`, `<id>_qFit.log` |
+| 3 | `post_qfit` | `qfit_final_refine_xray.sh` from the fork | `<id>_qFit.pdb`, `<id>_qFit.mtz`, `<id>_qFit.log`, `<id>_rfree.txt` |
 
 The inputs and qFit's output are used as they are: no files are modified
 between stages.
 
-<!-- TODO: Add the R-free filters for this pipeline, or maybe we can just rely on the grep method below -->
-There are no R-free filters. A stage fails only when a tool fails or an
-expected output is missing. One consistency check: `post_qfit` fails if the
-final refinement used a different free set than the pre-qFit refinement. Its
-log records the final R-free next to the pre-qFit R-free.
+A stage fails when a tool fails or an expected output is missing, and `post_qfit` fails if the final refinement used a different free set than the pre-qFit refinement.
+
+### R-free checks
+
+Both checks use the criterion of the RINFAIRE study: a structure whose R-free rose by 0.025 or more (2.5 percentage points, absolute) after refinement is removed. Both compare R-free values on the same free set.
+
+| Check | Compares | Limit | Result |
+|---|---|---|---|
+| pre-qFit check (`pre_qfit`) | input model vs pre-qFit refinement | R-free rise ≥ 0.025 | **rejected**: qFit is not run |
+| post-qFit check (`post_qfit`) | pre-qFit refinement vs final refinement | R-free rise ≥ 0.025 | **flagged**: the run still finishes |
+
+- **Rejected** means the pipeline's refinement made the starting model worse, so the baseline is not reproduced (wrong inputs, restraints or labels) and qFit results on it would be meaningless. A rejection is a decision, not an error: it is not retried. To run the structure anyway, use a new run with `PRE_RFREE_GATE=false`, or delete `status/pre_qfit.rejected` and resubmit.
+- **Flagged** means the final model has a higher R-free than the pre-qFit model. It does not prove that qFit made the model worse: the final refinement (`qfit_final_refine_xray.sh`) uses a different protocol from the pre-qFit refinement, which can change R-free by itself, in both directions. Inspect flagged structures before using them; decide in the analysis whether to exclude them.
+
+The numbers are in `<id>_rfree.txt` (`pre_rfree`, `final_rfree`, `change`, `limit`, `verdict`) and in `status.sh`. The limit is `RFREE_MAX_INCREASE` in the config.
 
 ## 1. Build the container (once per version)
 
@@ -101,40 +111,40 @@ instead (`source phenix_env.sh` and activate the qFit conda env first).
 
 ```
 ID         STATE        STAGE      DETAIL
-1ABC       complete     -
+1ABC       complete     -          R-free 0.1673 -> 0.1677 (+0.0004, limit +0.025)
+3XYZ       flagged      -          R-free 0.1971 -> 0.2257 (+0.0286, limit +0.025)
 2XYZ       failed       qfit       exit code 3; ERROR: ... | .../structures/2XYZ/logs/qfit.log
+5JKL       rejected     pre_qfit   pre-qFit refinement raised R-free from 0.2100 to 0.2450 (limit +0.025); ... | ...
 3DEF       running      post_qfit  since 2026-11-18 09:12:40 (job 4411_3)
 4GHI       interrupted  qfit       job 4410_4 ended without a status (killed, timed out or out of memory?) | ...
 ```
 
-`-l failed` (or `interrupted`, `pending`, ...) prints just those IDs.
+`-l failed` (or `flagged`, `rejected`, `interrupted`, `pending`, ...) prints
+just those IDs.
 
 **To retry, run the same submit command again** (without `-c`). Finished
-structures are skipped, and so are finished stages: a structure that failed in
+(including flagged) and rejected structures are skipped, and so are finished
+stages: a structure that failed in
 `qfit` restarts at `qfit`.
 
 ## Results
-<!-- TODO: Make sure we save more files than just these 4; double check the output files -->
 Each structure's files are in `<run_dir>/structures/<ID>/`:
 
 | File | What it is |
 |---|---|
 | `<id>_qFit.pdb`, `<id>_qFit.mtz` | final multiconformer model and map coefficients |
+| `<id>_rfree.txt` | post-qFit R-free check (values and verdict) |
 | `multiconformer_model2.pdb` | qFit's output (input to final refinement) |
 | `<id>.updated_refine_001.pdb` | pre-qFit refined model (qFit's input) |
 
-qFit's segment step can give two altloc labels identical coordinates in a
-residue, so that each conformer path stays continuous through a segment
-(merging them would break the peptide links between conformers). These
-copies are kept; refinement moves them slightly apart (typically 0.1–0.3 Å).
-When counting alternate conformations, count conformers as distinct only
-above a heavy-atom RMSD threshold (e.g. 0.5 Å).
+qFit's segment step can give two altloc labels identical coordinates in a residue, so that each conformer path stays continuous through a segment (merging them would break the peptide links between conformers). These copies are kept; refinement moves them slightly apart (typically 0.1–0.3 Å). When counting alternate conformations, count conformers as distinct only above a heavy-atom RMSD threshold (e.g. 0.5 Å).
 
 Per-structure numbers worth checking are in the logs:
 
 ```bash
 cd <run_dir>/structures
-grep -H "^R-free:" */logs/post_qfit.log      # final R-free vs the pre-qFit model
+cat */*_rfree.txt                            # R-free check: values and verdict
+grep -H "R-free gate:" */logs/pre_qfit.log   # pre-qFit gate
 grep -H "free set:" */logs/post_qfit.log     # free-set % in both refinements
 ```
 
@@ -150,7 +160,7 @@ grep -H "free set:" */logs/post_qfit.log     # free-set % in both refinements
 └── structures/<ID>/
     ├── <all stage inputs and outputs>
     ├── logs/<stage>.log        # full tool output; earlier attempts in logs/previous/
-    └── status/<stage>.done | .failed | .running
+    └── status/<stage>.done | .failed | .rejected | .running
 ```
 
 Rules that keep runs trustworthy:

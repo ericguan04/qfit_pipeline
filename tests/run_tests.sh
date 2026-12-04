@@ -30,17 +30,19 @@ stub phenix.fetch_pdb 'echo "fetch should not be called" >&2; exit 1'
 stub phenix.ready_set "${here}"'; [ "$id" = 2xyz ] || cp "$1" "${1%.pdb}.updated.pdb"'
 stub phenix.refine 'printf "%s\n" "$@" > refine_args.txt
 b=$(basename "$1" .pdb)_refine_001; cp "$1" $b.pdb
-printf "|--(resolution: 1.5 - 30 A, n_refl.=1000 (all), 5.00  %% free)--|\nStart R-work = 0.2000, R-free = 0.2300\nFinal R-work = 0.1900, R-free = 0.2200\n" > $b.log'
+id=$(basename "$PWD" | tr A-Z a-z); f=0.2200; [ "$id" = "${STUB_PRE_BAD:-}" ] && f=0.2550
+printf "|--(resolution: 1.5 - 30 A, n_refl.=20000 (all), 5.00  %% free)--|\nStart R-work = 0.2000, R-free = 0.2300\nFinal R-work = 0.1900, R-free = $f\n" > $b.log'
 stub phenix.composite_omit_map 'echo map > composite_omit_map.mtz'
 stub qfit_protein "${here}"'; printf "%s\n" "$@" > qfit_args.txt
-[ "$id" = "${STUB_FAIL_QFIT:-}" ] && { echo "qfit crashed" >&2; exit 3; }
+[ "$id" = "${STUB_FAIL_QFIT:-}" ] && { echo "qfit crashed" >&2; exit ${STUB_QFIT_RC:-3}; }
 # Residue 1: conformer B is an exact copy of C (kept as qFit wrote it).
 printf "%s\n" \
 "ATOM      1  CA ALEU A   1       1.000   2.000   3.000  0.34 20.00           C" \
 "ATOM      2  CA BLEU A   1       1.500   2.000   3.000  0.21 20.00           C" \
 "ATOM      3  CA CLEU A   1       1.500   2.000   3.000  0.45 20.00           C" END > multiconformer_model2.pdb'
 stub qfit_final_refine_xray.sh 'n=${1%.mtz}; echo final > ${n}_qFit.pdb; echo mtz > ${n}_qFit.mtz
-printf "|--(resolution: 1.5 - 30 A, n_refl.=1000 (all), ${STUB_FINAL_FREE:-5.00}  %% free)--|\nStart R-work = 0.21, R-free = 0.2400\nFinal R-work = 0.18, R-free = 0.2250\n" > ${n}_qFit.log'
+f=0.2250; [ "$n" = "${STUB_POST_BAD:-}" ] && f=0.2450
+printf "|--(resolution: 1.5 - 30 A, n_refl.=20000 (all), ${STUB_FINAL_FREE:-5.00}  %% free)--|\nStart R-work = 0.21, R-free = 0.2400\nFinal R-work = 0.18, R-free = $f\n" > ${n}_qFit.log'
 for c in create_restraints_file.py redistribute_cull_low_occupancies remove_duplicates; do stub "$c" 'exit 0'; done
 stub sbatch 'n=$(cat '"${T}"'/sbatch_n 2>/dev/null || echo 100); n=$((n + 1)); echo $n > '"${T}"'/sbatch_n
 printf "%s\n" "$@" > '"${T}"'/sbatch_$n.args; echo "$n;cluster1"'
@@ -159,6 +161,37 @@ echo 'raise ImportError("numpy.lib.array_utils")' > "${T}/py/qfit/solvers.py"
 bash "${REPO}/run_local.sh" -r "${T}/run7c" -c "${T}/config.sh" "${T}/ids.txt" > "${T}/out7c" 2>&1
 check "broken qFit import stops before running" contains "${T}/out7c" "array_utils"
 check "... and no structure was started" test ! -d "${T}/run7c/structures/1ABC"
+
+echo "8. R-free checks (limit +0.025; the bad stubs rise by exactly 0.025)"
+: > "${T}/py/qfit/solvers.py"   # undo the broken import of test 7
+R="${T}/run8"
+STUB_PRE_BAD=2xyz STUB_POST_BAD=1abc bash "${REPO}/run_local.sh" -r "${R}" -c "${T}/config.sh" "${T}/ids.txt" > "${T}/out8" 2>&1
+check "pre gate logged with limit" contains "${R}/structures/1ABC/logs/pre_qfit.log" "R-free gate: input model 0.2300, refined 0.2200, change -0.0100, limit +0.025$"
+check "2XYZ rejected at pre_qfit" test -f "${R}/structures/2XYZ/status/pre_qfit.rejected"
+check "... not failed, not done" bash -c "[ ! -e '${R}/structures/2XYZ/status/pre_qfit.failed' ] && [ ! -e '${R}/structures/2XYZ/status/pre_qfit.done' ]"
+check "... reason recorded" contains "${R}/structures/2XYZ/status/pre_qfit.rejected" "reason=pre-qFit refinement raised R-free from 0.2300 to 0.2550 (limit +0.025)"
+check "... no omit map, qFit not run" bash -c "[ ! -e '${R}/structures/2XYZ/composite_omit_map.mtz' ] && [ ! -e '${R}/structures/2XYZ/qfit_args.txt' ]"
+check "1ABC flagged but finished" test -f "${R}/structures/1ABC/status/post_qfit.done"
+check "rfree.txt verdict flag" bash -c "grep -q '^verdict=flag$' '${R}/structures/1ABC/1abc_rfree.txt' && grep -q '^change=+0.0250$' '${R}/structures/1ABC/1abc_rfree.txt' && grep -q '^limit=0.025$' '${R}/structures/1ABC/1abc_rfree.txt'"
+bash "${REPO}/status.sh" -r "${R}" > "${T}/status8"
+check "status: 1ABC flagged with R-free detail" contains "${T}/status8" "^1ABC  *flagged  *-  *R-free 0.2200 -> 0.2450 (+0.0250, limit +0.025)"
+check "status: 2XYZ rejected at pre_qfit with reason" contains "${T}/status8" "^2XYZ  *rejected  *pre_qfit  *pre-qFit refinement raised R-free"
+check "status -l rejected / flagged" test "$(bash "${REPO}/status.sh" -r "${R}" -l rejected),$(bash "${REPO}/status.sh" -r "${R}" -l flagged)" = "2XYZ,1ABC"
+bash "${REPO}/run_local.sh" -r "${R}" "${T}/ids.txt" > "${T}/out8b" 2>&1
+check "rerun skips rejected and flagged structures" bash -c "grep -q 'Skipping 2XYZ: rejected at pre_qfit' '${T}/out8b' && grep -q 'Nothing to run' '${T}/out8b'"
+check "status: passing structure complete with R-free detail" contains <(bash "${REPO}/status.sh" -r "${T}/run1") "^1ABC  *complete  *-  *R-free 0.2200 -> 0.2250 (+0.0050, limit +0.025)"
+check "passing verdict recorded" contains "${T}/run1/structures/1ABC/1abc_rfree.txt" "^verdict=pass$"
+sed 's|^PRE_RFREE_GATE=.*|PRE_RFREE_GATE=false|' "${T}/config.sh" > "${T}/config_nogate.sh"
+STUB_PRE_BAD=2xyz bash "${REPO}/run_local.sh" -r "${T}/run8c" -c "${T}/config_nogate.sh" "${T}/ids.txt" > "${T}/out8c" 2>&1
+check "PRE_RFREE_GATE=false: warns and continues" bash -c "grep -q 'WARNING: R-free rose by at least 0.025' '${T}/run8c/structures/2XYZ/logs/pre_qfit.log' && [ -f '${T}/run8c/structures/2XYZ/status/post_qfit.done' ]"
+grep -v -E '^(RFREE_MAX_INCREASE|PRE_RFREE_GATE)=' "${T}/config.sh" > "${T}/config_old.sh"
+bash "${REPO}/run_local.sh" -r "${T}/run8d" -c "${T}/config_old.sh" "${T}/ids.txt" > "${T}/out8d" 2>&1
+check "config without R-free settings (older run) uses defaults" contains <(bash "${REPO}/status.sh" -r "${T}/run8d") "complete: 2"
+STUB_FAIL_QFIT=1abc STUB_QFIT_RC=10 bash "${REPO}/run_local.sh" -r "${T}/run8e" -c "${T}/config.sh" "${T}/ids.txt" > "${T}/out8e" 2>&1
+sed 's|^RFREE_MAX_INCREASE=.*|RFREE_MAX_INCREASE=0.03|' "${T}/config.sh" > "${T}/config_03.sh"
+STUB_PRE_BAD=2xyz bash "${REPO}/run_local.sh" -r "${T}/run8f" -c "${T}/config_03.sh" "${T}/ids.txt" > "${T}/out8f" 2>&1
+check "RFREE_MAX_INCREASE from config: +0.025 passes a 0.03 limit" test -f "${T}/run8f/structures/2XYZ/status/post_qfit.done"
+check "a tool exiting 10 is a failure, not a rejection" bash -c "[ -f '${T}/run8e/structures/1ABC/status/qfit.failed' ] && [ ! -e '${T}/run8e/structures/1ABC/status/qfit.rejected' ]"
 
 echo
 echo "${PASS} passed, ${FAIL} failed"

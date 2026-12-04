@@ -11,8 +11,14 @@ usage() {
 Usage: $0 -r RUN_DIR [-l STATE]
 
   -r RUN_DIR  run directory
-  -l STATE    only print the IDs in STATE (complete, running, failed,
-              interrupted, pending), one per line
+  -l STATE    only print the IDs in STATE (complete, flagged, rejected,
+              running, failed, interrupted, pending), one per line
+
+  complete  all stages done; DETAIL shows the final R-free change vs the
+            pre-qFit refinement
+  flagged   all stages done, but the final R-free rose above the limit
+            (POST_RFREE_* in the config); inspect before using the model
+  rejected  stopped by the pre-qFit R-free gate (PRE_RFREE_*); not retried
 EOF
   exit 1
 }
@@ -32,15 +38,23 @@ ids="${RUN_DIR}/run_info/ids.txt"
 # One line per structure: ID, overall state, stage, detail. (A function, not
 # inline in $(...): bash 3.2 cannot parse `case` inside command substitution.)
 build_rows() {
-  local id d overall where detail s st
+  local id d overall where detail s st rf
   while IFS= read -r id; do
     d="${RUN_DIR}/structures/${id}"
     overall=complete; where="-"; detail=""
+    rf=$(ls "${d}"/*_rfree.txt 2>/dev/null | head -n 1)
+    if [ -n "${rf}" ]; then
+      detail="R-free $(marker_value "${rf}" pre_rfree) -> $(marker_value "${rf}" final_rfree) ($(marker_value "${rf}" change), limit +$(marker_value "${rf}" limit))"
+      [ "$(marker_value "${rf}" verdict)" = flag ] && overall=flagged
+    fi
     for s in ${STAGES}; do
       st=$(stage_state "${d}" "${s}")
       [ "${st}" = done ] && continue
       overall="${st}"; where="${s}"
+      detail=""
       case "${st}" in
+        rejected)
+          detail="$(marker_value "${d}/status/${s}.rejected" reason) | ${d}/logs/${s}.log" ;;
         failed)
           detail="$(marker_value "${d}/status/${s}.failed" reason); $(grep -m1 '^ERROR:' "${d}/logs/${s}.log" 2>/dev/null | cut -c1-100)"
           detail="${detail%; } | ${d}/logs/${s}.log" ;;

@@ -3,10 +3,11 @@
 # qFit fork (fixes for R-free flags, occupancy constraint groups, the cull loop). 
 # Input: qFit's multiconformer_model2.pdb.
 # Usage: post_qfit.sh CONFIG ID NPROC (run inside the structure directory)
-# Outputs: <id>_qFit.{pdb,mtz,log}
+# Outputs: <id>_qFit.{pdb,mtz,log}, <id>_rfree.txt
 #
-# No R-free filter. The only extra check is that the final refinement used the
-# same free set as the pre-qFit refinement (the fork fix for xray_data.r_free_flags.generate); a mismatch is an error.
+# Checks: the final refinement must use the same free set as the pre-qFit
+# refinement (the fork fix for xray_data.r_free_flags.generate); a mismatch is
+# an error. An R-free increase over the pre-qFit refinement is only flagged.
 
 set -uo pipefail
 CONFIG="$1"; ID="$2"; NPROC="$3"
@@ -16,7 +17,7 @@ source "$(dirname "$0")/common.sh"
 id=$(echo "${ID}" | tr '[:upper:]' '[:lower:]')
 
 require_files "${id}.mtz" multiconformer_model2.pdb
-rm -f "${id}_qFit.pdb" "${id}_qFit.mtz" "${id}_qFit.log"
+rm -f "${id}_qFit.pdb" "${id}_qFit.mtz" "${id}_qFit.log" "${id}_rfree.txt"
 
 # qfit_final_refine_xray.sh does not stop at failed steps, so its exit code
 # alone is not enough: the output checks below catch what it misses.
@@ -32,11 +33,18 @@ fi
 [ "${pre_free}" = "${final_free}" ] || \
   die "final refinement used a different free set (${final_free} %) from the pre-qFit refinement (${pre_free} %)."
 
-# Record R-free against the pre-qFit baseline (same free set, checked above),
-# not against the start of the script's last refinement round.
-rfree_of() { grep "^Final R-work" "$1" | tail -n 1 | sed -n 's/.*R-free = *\([0-9.]*\).*/\1/p'; }
-pre_rfree=$(rfree_of "${id}.updated_refine_001.log")
-final_rfree=$(rfree_of "${id}_qFit.log")
+# R-free check: final vs the pre-qFit refinement (same free set, checked above), not vs the start of the script's last 
+# refinement round, with the same limit as the pre-qFit gate. Never stops the structure: 
+# the result goes to <id>_rfree.txt, which status.sh reads.
+limit="${RFREE_MAX_INCREASE:-0.025}"
+pre_rfree=$(rfree_of "${id}.updated_refine_001.log" Final)
+final_rfree=$(rfree_of "${id}_qFit.log" Final)
 [ -n "${pre_rfree}" ] && [ -n "${final_rfree}" ] || \
   die "could not read the final R-free from the refinement logs."
-echo "R-free: pre-qFit ${pre_rfree}, final ${final_rfree}, change $(awk -v a="${pre_rfree}" -v b="${final_rfree}" 'BEGIN {printf "%+.4f", b - a}')"
+change=$(rfree_change "${pre_rfree}" "${final_rfree}")
+verdict=pass
+rfree_rose "${pre_rfree}" "${final_rfree}" "${limit}" && verdict=flag
+echo "R-free: pre-qFit ${pre_rfree}, final ${final_rfree}, change ${change}"
+echo "R-free check: limit +${limit}: ${verdict}"
+printf 'pre_rfree=%s\nfinal_rfree=%s\nchange=%s\nlimit=%s\nverdict=%s\n' \
+  "${pre_rfree}" "${final_rfree}" "${change}" "${limit}" "${verdict}" > "${id}_rfree.txt"

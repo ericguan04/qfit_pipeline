@@ -5,6 +5,8 @@
 # State lives in RUN_DIR/structures/<ID>/status/:
 #   <stage>.done     written only when the stage exited 0 and its outputs exist
 #   <stage>.failed   exit code, reason and last log lines
+#   <stage>.rejected the stage rejected the structure (R-free gate): a
+#                    decision, not an error, so the structure is not retried
 #   <stage>.running  host, pid and SLURM job while the stage runs
 # A stage with a .done marker is skipped. Running a stage removes the .done
 # markers of later stages, since their inputs are about to change.
@@ -64,7 +66,7 @@ if [ -n "${prev}" ] && [ ! -f "${status}/${prev}.done" ]; then
 fi
 
 # Start this attempt: clear old state, keep the previous log.
-rm -f "${status}/${STAGE}.failed"
+rm -f "${status}/${STAGE}.failed" "${status}/${STAGE}.rejected"
 for s in ${later}; do rm -f "${status}/${s}.done"; done
 if [ -f "${log}" ]; then
   mv "${log}" "${dir}/logs/previous/${STAGE}.$(date -r "${log}" '+%Y%m%d_%H%M%S' 2>/dev/null || date '+%Y%m%d_%H%M%S').log"
@@ -92,6 +94,19 @@ echo "[$(stamp)] ${ID} ${STAGE}: started on $(hostname) with ${nproc} cores. Log
 ( cd "${dir}" && "${cmd[@]}" ) >> "${log}" 2>&1
 rc=$?
 elapsed=$(( $(date +%s) - start ))
+
+# Exit 10 (REJECT_EXIT in stages/common.sh): the stage rejected the structure.
+if [ ${rc} -eq 10 ]; then
+  {
+    echo "time=$(stamp)"
+    echo "reason=$(sed -n 's/^REJECTED: //p' "${log}" | tail -n 1)"
+    echo "log=${log}"
+    echo "job=$(job_ref)"
+  } > "${status}/${STAGE}.rejected"
+  rm -f "${status}/${STAGE}.running"
+  echo "[$(stamp)] ${ID} ${STAGE}: REJECTED ($(sed -n "s/^reason=//p" "${status}/${STAGE}.rejected")). Log: ${log}" >&2
+  exit "${rc}"
+fi
 
 if [ ${rc} -ne 0 ]; then
   reason="exit code ${rc}"

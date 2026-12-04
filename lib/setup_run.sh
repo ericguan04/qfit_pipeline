@@ -4,6 +4,7 @@
 #   RUN_DIR    absolute run directory
 #   SUB_DIR    run_info/submissions/<time>/ for this launch
 #   TODO_FILE  IDs in this launch: those without a finished post_qfit stage
+#              that no stage rejected
 #   N_TODO     number of lines in TODO_FILE
 
 die() { echo "ERROR: $*" >&2; exit 1; }
@@ -111,19 +112,25 @@ Leave out -c to continue this run, or use a new run directory for new settings."
   cat "${RUN_DIR}/run_info/ids.txt" "${SUB_DIR}/requested_ids.txt" | awk '!seen[$0]++' \
     > "${RUN_DIR}/run_info/ids.txt.tmp" && mv "${RUN_DIR}/run_info/ids.txt.tmp" "${RUN_DIR}/run_info/ids.txt"
 
-  # Skip finished structures and ones a live job is still working on.
+  # Skip finished and rejected structures, and ones a live job is still
+  # working on.
   TODO_FILE="${SUB_DIR}/ids.txt"
   : > "${TODO_FILE}"
-  local s state busy
+  local s state busy rejected
   while IFS= read -r id; do
     [ -f "${RUN_DIR}/structures/${id}/status/post_qfit.done" ] && continue
-    busy=""
+    busy=""; rejected=""
     for s in ${STAGES}; do
       state=$(stage_state "${RUN_DIR}/structures/${id}" "${s}")
       [ "${state}" = running ] && busy="${s}"
+      [ "${state}" = rejected ] && rejected="${s}"
     done
     if [ -n "${busy}" ]; then
       echo "Skipping ${id}: ${busy} is still running." >&2
+      continue
+    fi
+    if [ -n "${rejected}" ]; then
+      echo "Skipping ${id}: rejected at ${rejected} (delete status/${rejected}.rejected to run it again)." >&2
       continue
     fi
     echo "${id}" >> "${TODO_FILE}"

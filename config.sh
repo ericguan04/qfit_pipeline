@@ -32,6 +32,17 @@ PRE_MACRO_CYCLES=8
 #   false matches the original pipeline.
 OPTIMIZE_WEIGHTS=true
 
+# __ R-FREE CHECKS __
+# Largest allowed R-free increase (absolute; 0.025 = 2.5 percentage points) as in RINFAIRE: 
+# structures whose R-free rose by >= 0.025 after refinement were removed. Both checks use the same free set.
+#   Pre-qFit check: input model vs pre-qFit refinement. 
+#     A rise means the baseline was not reproduced (wrong inputs, restraints, labels...), so
+#     the structure is REJECTED before qFit runs (PRE_RFREE_GATE=false: warn and continue instead).
+#   Post-qFit check: pre-qFit vs final refinement. 
+#     Never stops a structure. A rise is FLAGGED (status.sh, <id>_rfree.txt) for inspection.
+RFREE_MAX_INCREASE=0.025
+PRE_RFREE_GATE=true
+
 # __ QFIT __
 # qfit_protein --scale-rmask: scales the radius of the atom mask used to fit the map scale. 
 #   1.0 is qFit's default. 

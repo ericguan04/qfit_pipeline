@@ -3,6 +3,8 @@
 # Usage: pre_qfit.sh CONFIG ID NPROC (run inside the structure directory)
 #
 # Outputs: <id>.updated_refine_001.{pdb,log}, composite_omit_map.mtz.
+# Rejects the structure (exit REJECT_EXIT, before the composite omit map) if
+# the refinement raised R-free by >= RFREE_MAX_INCREASE (config).
 
 set -uo pipefail
 CONFIG="$1"; ID="$2"; NPROC="$3"
@@ -82,7 +84,24 @@ require_files "${refined}" "${refine_log}"
 grep -E "^(Start|Final) R-work" "${refine_log}" | tail -n 2
 echo "free set: $(free_percent "${refine_log}") %"
 
-# __ 5. COMPOSITE OMIT MAP __
+# __ 5. R-FREE GATE __
+# As in RINFAIRE: remove structures whose R-free rose by >= RFREE_MAX_INCREASE during re-refinement. 
+# Start and Final are on the same free set.
+limit="${RFREE_MAX_INCREASE:-0.025}"
+start_rfree=$(rfree_of "${refine_log}" Start)
+pre_rfree=$(rfree_of "${refine_log}" Final)
+[ -n "${start_rfree}" ] && [ -n "${pre_rfree}" ] || \
+  die "could not read the start and final R-free from ${refine_log}."
+echo "R-free gate: input model ${start_rfree}, refined ${pre_rfree}," \
+     "change $(rfree_change "${start_rfree}" "${pre_rfree}"), limit +${limit}"
+if rfree_rose "${start_rfree}" "${pre_rfree}" "${limit}"; then
+  if [ "${PRE_RFREE_GATE:-true}" = true ]; then
+    reject "pre-qFit refinement raised R-free from ${start_rfree} to ${pre_rfree} (limit +${limit}); baseline not reproduced."
+  fi
+  echo "WARNING: R-free rose by at least ${limit}; continuing (PRE_RFREE_GATE=${PRE_RFREE_GATE:-true})."
+fi
+
+# __ 6. COMPOSITE OMIT MAP __
 run phenix.composite_omit_map "${refined}" "${id}.mtz" \
   "r_free_flags.label=${RFREE_LABEL}" "input.xray_data.labels=${XRAY_LABEL}" \
   "use_experimental_phases=False" "nproc=${NPROC}"

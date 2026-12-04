@@ -23,10 +23,11 @@ running_alive() {
   fi
 }
 
-# stage_state STRUCTURE_DIR STAGE -> done | failed | running | interrupted | pending
+# stage_state STRUCTURE_DIR STAGE -> done | rejected | failed | running | interrupted | pending
 stage_state() {
   local s="$1/status/$2"
   if [ -f "${s}.done" ]; then echo done
+  elif [ -f "${s}.rejected" ]; then echo rejected
   elif [ -f "${s}.running" ]; then
     if running_alive "${s}.running"; then echo running; else echo interrupted; fi
   elif [ -f "${s}.failed" ]; then echo failed
