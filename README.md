@@ -148,6 +148,38 @@ grep -H "R-free gate:" */logs/pre_qfit.log   # pre-qFit gate
 grep -H "free set:" */logs/post_qfit.log     # free-set % in both refinements
 ```
 
+## Export a clean dataset
+
+The run directory keeps every file. To collect the important ones from every
+finished structure into a separate directory:
+
+```bash
+./export_results.sh -r /data/$USER/qfit_runs/batch1 -o /data/$USER/qfit_datasets/batch1
+```
+
+Finished structures are found from the status files (rejected and unfinished
+ones are left out). Flagged structures are exported too, unless `-x` is
+given. Run it again at any time; files are overwritten with the current ones.
+
+```
+<out_dir>/
+├── summary.tsv          # id, state (complete|flagged), pre-qFit and final R-free, change, missing files
+├── run_info/            # config.sh, ids.txt, versions_<launch>.txt
+└── <ID>/
+    ├── <id>.pdb, <id>.mtz, <id>.fa                   # inputs (.fa if present)
+    ├── <id>.updated_refine_001.{pdb,mtz,log}         # pre-qFit refinement
+    ├── *.ligands.cif                                 # ligand restraints, if any
+    ├── composite_omit_map.mtz                        # qFit's input map
+    ├── multiconformer_model2.pdb, qfit.log           # qFit output and log
+    ├── <id>_qFit.{pdb,mtz,log}, qFit_occupancy.params  # final refinement
+    ├── <id>_rfree.txt                                # R-free check
+    └── logs/{pre_qfit,qfit,post_qfit}.log            # pipeline stage logs
+```
+
+A file that should exist but does not is listed on the terminal and in
+`summary.tsv`. The deposited `<id>-sf.cif` is not exported: every refinement
+used `<id>.mtz`, converted from it, and it can be downloaded again from the PDB.
+
 ## Run directory
 
 ```

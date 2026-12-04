@@ -29,18 +29,19 @@ stub phenix.fetch_pdb 'echo "fetch should not be called" >&2; exit 1'
 # No updated file for 2XYZ, to test the ready_set fallback.
 stub phenix.ready_set "${here}"'; [ "$id" = 2xyz ] || cp "$1" "${1%.pdb}.updated.pdb"'
 stub phenix.refine 'printf "%s\n" "$@" > refine_args.txt
-b=$(basename "$1" .pdb)_refine_001; cp "$1" $b.pdb
+b=$(basename "$1" .pdb)_refine_001; cp "$1" $b.pdb; echo mtz > $b.mtz
 id=$(basename "$PWD" | tr A-Z a-z); f=0.2200; [ "$id" = "${STUB_PRE_BAD:-}" ] && f=0.2550
 printf "|--(resolution: 1.5 - 30 A, n_refl.=20000 (all), 5.00  %% free)--|\nStart R-work = 0.2000, R-free = 0.2300\nFinal R-work = 0.1900, R-free = $f\n" > $b.log'
 stub phenix.composite_omit_map 'echo map > composite_omit_map.mtz'
 stub qfit_protein "${here}"'; printf "%s\n" "$@" > qfit_args.txt
 [ "$id" = "${STUB_FAIL_QFIT:-}" ] && { echo "qfit crashed" >&2; exit ${STUB_QFIT_RC:-3}; }
+echo "qfit log" > qfit.log
 # Residue 1: conformer B is an exact copy of C (kept as qFit wrote it).
 printf "%s\n" \
 "ATOM      1  CA ALEU A   1       1.000   2.000   3.000  0.34 20.00           C" \
 "ATOM      2  CA BLEU A   1       1.500   2.000   3.000  0.21 20.00           C" \
 "ATOM      3  CA CLEU A   1       1.500   2.000   3.000  0.45 20.00           C" END > multiconformer_model2.pdb'
-stub qfit_final_refine_xray.sh 'n=${1%.mtz}; echo final > ${n}_qFit.pdb; echo mtz > ${n}_qFit.mtz
+stub qfit_final_refine_xray.sh 'n=${1%.mtz}; echo final > ${n}_qFit.pdb; echo mtz > ${n}_qFit.mtz; echo params > qFit_occupancy.params
 f=0.2250; [ "$n" = "${STUB_POST_BAD:-}" ] && f=0.2450
 printf "|--(resolution: 1.5 - 30 A, n_refl.=20000 (all), ${STUB_FINAL_FREE:-5.00}  %% free)--|\nStart R-work = 0.21, R-free = 0.2400\nFinal R-work = 0.18, R-free = $f\n" > ${n}_qFit.log'
 for c in create_restraints_file.py redistribute_cull_low_occupancies remove_duplicates; do stub "$c" 'exit 0'; done
@@ -192,6 +193,27 @@ sed 's|^RFREE_MAX_INCREASE=.*|RFREE_MAX_INCREASE=0.03|' "${T}/config.sh" > "${T}
 STUB_PRE_BAD=2xyz bash "${REPO}/run_local.sh" -r "${T}/run8f" -c "${T}/config_03.sh" "${T}/ids.txt" > "${T}/out8f" 2>&1
 check "RFREE_MAX_INCREASE from config: +0.025 passes a 0.03 limit" test -f "${T}/run8f/structures/2XYZ/status/post_qfit.done"
 check "a tool exiting 10 is a failure, not a rejection" bash -c "[ -f '${T}/run8e/structures/1ABC/status/qfit.failed' ] && [ ! -e '${T}/run8e/structures/1ABC/status/qfit.rejected' ]"
+
+echo "9. Export results"
+R="${T}/run8"; O="${T}/export8"   # 1ABC flagged, 2XYZ rejected
+echo "ATOM" > "${R}/structures/1ABC/lig.ligands.cif"
+bash "${REPO}/export_results.sh" -r "${R}" -o "${O}" > "${T}/out9" 2>&1
+check "flagged 1ABC exported" test -s "${O}/1ABC/1abc_qFit.pdb"
+check "composite omit map exported" test -s "${O}/1ABC/composite_omit_map.mtz"
+check "all key files exported" bash -c "cd '${O}/1ABC' && ls 1abc.pdb 1abc.mtz 1abc.updated_refine_001.pdb 1abc.updated_refine_001.mtz 1abc.updated_refine_001.log multiconformer_model2.pdb qfit.log 1abc_qFit.mtz 1abc_qFit.log qFit_occupancy.params 1abc_rfree.txt lig.ligands.cif logs/pre_qfit.log logs/qfit.log logs/post_qfit.log"
+check "intermediate files left out" test ! -e "${O}/1ABC/1abc.updated.pdb"
+echo cif > "${R}/structures/1ABC/1abc-sf.cif"; bash "${REPO}/export_results.sh" -r "${R}" -o "${O}" > /dev/null 2>&1
+check "sf.cif not exported" test ! -e "${O}/1ABC/1abc-sf.cif"
+check "rejected 2XYZ not exported" test ! -e "${O}/2XYZ"
+check "summary marks 1ABC flagged, nothing missing" contains "${O}/summary.tsv" "^1ABC	flagged	0.2200	0.2450	+0.0250	$"
+check "run config and versions exported" bash -c "ls '${O}'/run_info/config.sh '${O}'/run_info/versions_*.txt"
+bash "${REPO}/export_results.sh" -r "${R}" -o "${T}/export8x" -x > "${T}/out9x" 2>&1
+check "-x leaves out flagged structures" bash -c "[ ! -e '${T}/export8x/1ABC' ] && grep -q 'Exported 0 structures' '${T}/out9x'"
+rm "${T}/run1/structures/2XYZ/qfit.log"
+bash "${REPO}/export_results.sh" -r "${T}/run1" -o "${T}/export1" > "${T}/out9b" 2>&1
+check "missing file reported in summary" contains "${T}/export1/summary.tsv" "^2XYZ	complete	.*	qfit.log$"
+check "... and on the terminal" contains "${T}/out9b" "2XYZ: missing qfit.log"
+check "export into the run directory refused" bash -c "! bash '${REPO}/export_results.sh' -r '${R}' -o '${R}'"
 
 echo
 echo "${PASS} passed, ${FAIL} failed"
